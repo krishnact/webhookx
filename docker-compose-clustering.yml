@@ -1,19 +1,32 @@
+# Existing deployments: drain pending jobs and restore PostgreSQL into the new
+# volumes before starting WebhookX. See COMPOSE-UPGRADE.md.
 services:
   postgres:
-    image: postgres:13
+    image: postgres:19.0
     environment:
       POSTGRES_DB: webhookx
       POSTGRES_USER: webhookx
       POSTGRES_HOST_AUTH_METHOD: trust
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}" ]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -d $${POSTGRES_DB} -U $${POSTGRES_USER}" ]
       interval: 3s
       timeout: 5s
-      retries: 3
+      retries: 20
+    volumes:
+      - cluster_postgres19_data:/var/lib/postgresql
+
 
   redis:
-    image: redis:6.2
+    image: redis:8.12.2
     command: "--appendonly yes --appendfsync everysec"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - cluster_redis8_data:/data
+
 
   webhookx-migration:
     image: "webhookx/webhookx:1.2.0"
@@ -27,6 +40,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
 
   webhookx-cp:
     image: "webhookx/webhookx:1.2.0"
@@ -43,7 +57,8 @@ services:
       postgres:
         condition: service_healthy
       webhookx-migration:
-        condition: service_started
+        condition: service_completed_successfully
+
 
   webhookx-dp-gateway:
     image: "webhookx/webhookx:1.2.0"
@@ -64,9 +79,10 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       webhookx-migration:
-        condition: service_started
+        condition: service_completed_successfully
+
 
   webhookx-dp-worker:
     image: "webhookx/webhookx:1.2.0"
@@ -82,6 +98,10 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       webhookx-migration:
-        condition: service_started
+        condition: service_completed_successfully
+
+volumes:
+  cluster_postgres19_data:
+  cluster_redis8_data:

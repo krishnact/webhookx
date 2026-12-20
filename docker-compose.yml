@@ -45,9 +45,12 @@ services:
       WEBHOOKX_PROXY_QUEUE_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
       WEBHOOKX_STATUS_LISTEN: ${WEBHOOKX_STATUS_LISTEN:-0.0.0.0:9602}
     ports:
-      - "${WEBHOOKX_ADMIN_PORT:-9601}:9601"
-      - "${WEBHOOKX_PROXY_PORT:-9600}:9600"
-      - "${WEBHOOKX_STATUS_PORT:-9602}:9602"
+      - "127.0.0.1:${WEBHOOKX_ADMIN_PORT:-9601}:9601"
+      - "${WEBHOOKX_BIND_IP:?WEBHOOKX_BIND_IP must be set in .env}:${WEBHOOKX_ADMIN_PORT:-9601}:9601"
+      - "127.0.0.1:${WEBHOOKX_PROXY_PORT:-9600}:9600"
+      - "${WEBHOOKX_BIND_IP:?WEBHOOKX_BIND_IP must be set in .env}:${WEBHOOKX_PROXY_PORT:-9600}:9600"
+      - "127.0.0.1:${WEBHOOKX_STATUS_PORT:-9602}:9602"
+      - "${WEBHOOKX_BIND_IP:?WEBHOOKX_BIND_IP must be set in .env}:${WEBHOOKX_STATUS_PORT:-9602}:9602"
     depends_on:
       webhookx-database:
         condition: service_healthy

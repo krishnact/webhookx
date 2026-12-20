@@ -65,7 +65,8 @@ services:
       WEBHOOKX_ADMIN_LISTEN: ${WEBHOOKX_ADMIN_LISTEN:-0.0.0.0:9601}
       WEBHOOKX_ROLE: cp
     ports:
-      - "${WEBHOOKX_ADMIN_PORT:-9601}:9601"
+      - "127.0.0.1:${WEBHOOKX_ADMIN_PORT:-9601}:9601"
+      - "${WEBHOOKX_BIND_IP:?WEBHOOKX_BIND_IP must be set in .env}:${WEBHOOKX_ADMIN_PORT:-9601}:9601"
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,7 +92,8 @@ services:
       WEBHOOKX_PROXY_QUEUE_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
       WEBHOOKX_ROLE: dp_proxy
     ports:
-      - "${WEBHOOKX_PROXY_PORT:-9600}:9600"
+      - "127.0.0.1:${WEBHOOKX_PROXY_PORT:-9600}:9600"
+      - "${WEBHOOKX_BIND_IP:?WEBHOOKX_BIND_IP must be set in .env}:${WEBHOOKX_PROXY_PORT:-9600}:9600"
     depends_on:
       postgres:
         condition: service_healthy

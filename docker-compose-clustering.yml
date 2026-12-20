@@ -1,12 +1,19 @@
 # Existing deployments: drain pending jobs and restore PostgreSQL into the new
 # volumes before starting WebhookX. See COMPOSE-UPGRADE.md.
+# Run ./scripts/init-env.sh first to generate .env with random secrets.
+x-webhookx-build: &webhookx-build
+  context: ${WEBHOOKX_BUILD_CONTEXT:-https://github.com/krishnact/webhookx.git#main}
+  dockerfile: Dockerfile
+  args:
+    BUILDKIT_CONTEXT_KEEP_GIT_DIR: 1
+
 services:
   postgres:
-    image: postgres:19.0
+    image: ${POSTGRES_IMAGE:-postgres:19.0}
     environment:
-      POSTGRES_DB: webhookx
-      POSTGRES_USER: webhookx
-      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: ${POSTGRES_DB:-webhookx}
+      POSTGRES_USER: ${POSTGRES_USER:-webhookx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -d $${POSTGRES_DB} -U $${POSTGRES_USER}" ]
       interval: 3s
@@ -17,10 +24,12 @@ services:
 
 
   redis:
-    image: redis:8.12.2
-    command: "--appendonly yes --appendfsync everysec"
+    image: ${REDIS_IMAGE:-redis:8.12.2}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -qx PONG"]
       interval: 3s
       timeout: 5s
       retries: 20
@@ -29,13 +38,15 @@ services:
 
 
   webhookx-migration:
-    image: "webhookx/webhookx:1.2.0"
+    image: ${WEBHOOKX_IMAGE:-webhookx:local}
+    build: *webhookx-build
     container_name: webhookx-migration
     environment:
       WEBHOOKX_DATABASE_HOST: postgres
-      WEBHOOKX_DATABASE_USERNAME: webhookx
-      WEBHOOKX_DATABASE_DATABASE: webhookx
-      WEBHOOKX_DATABASE_PORT: 5432
+      WEBHOOKX_DATABASE_USERNAME: ${POSTGRES_USER:-webhookx}
+      WEBHOOKX_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      WEBHOOKX_DATABASE_DATABASE: ${POSTGRES_DB:-webhookx}
+      WEBHOOKX_DATABASE_PORT: ${WEBHOOKX_DATABASE_PORT:-5432}
     command: webhookx db up
     depends_on:
       postgres:
@@ -43,16 +54,18 @@ services:
 
 
   webhookx-cp:
-    image: "webhookx/webhookx:1.2.0"
+    image: ${WEBHOOKX_IMAGE:-webhookx:local}
+    build: *webhookx-build
     environment:
       WEBHOOKX_DATABASE_HOST: postgres
-      WEBHOOKX_DATABASE_USERNAME: webhookx
-      WEBHOOKX_DATABASE_DATABASE: webhookx
-      WEBHOOKX_DATABASE_PORT: 5432
-      WEBHOOKX_ADMIN_LISTEN: 0.0.0.0:9601
+      WEBHOOKX_DATABASE_USERNAME: ${POSTGRES_USER:-webhookx}
+      WEBHOOKX_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      WEBHOOKX_DATABASE_DATABASE: ${POSTGRES_DB:-webhookx}
+      WEBHOOKX_DATABASE_PORT: ${WEBHOOKX_DATABASE_PORT:-5432}
+      WEBHOOKX_ADMIN_LISTEN: ${WEBHOOKX_ADMIN_LISTEN:-0.0.0.0:9601}
       WEBHOOKX_ROLE: cp
     ports:
-      - "9601:9601"
+      - "${WEBHOOKX_ADMIN_PORT:-9601}:9601"
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,20 +74,24 @@ services:
 
 
   webhookx-dp-gateway:
-    image: "webhookx/webhookx:1.2.0"
+    image: ${WEBHOOKX_IMAGE:-webhookx:local}
+    build: *webhookx-build
     environment:
       WEBHOOKX_DATABASE_HOST: postgres
-      WEBHOOKX_DATABASE_USERNAME: webhookx
-      WEBHOOKX_DATABASE_DATABASE: webhookx
-      WEBHOOKX_DATABASE_PORT: 5432
-      WEBHOOKX_REDIS_HOST: redis
-      WEBHOOKX_REDIS_PORT: 6379
-      WEBHOOKX_PROXY_LISTEN: 0.0.0.0:9600
-      WEBHOOKX_PROXY_QUEUE_REDIS_HOST: redis
-      WEBHOOKX_PROXY_QUEUE_REDIS_PORT: 6379
+      WEBHOOKX_DATABASE_USERNAME: ${POSTGRES_USER:-webhookx}
+      WEBHOOKX_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      WEBHOOKX_DATABASE_DATABASE: ${POSTGRES_DB:-webhookx}
+      WEBHOOKX_DATABASE_PORT: ${WEBHOOKX_DATABASE_PORT:-5432}
+      WEBHOOKX_REDIS_HOST: ${WEBHOOKX_REDIS_HOST:-redis}
+      WEBHOOKX_REDIS_PORT: ${WEBHOOKX_REDIS_PORT:-6379}
+      WEBHOOKX_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      WEBHOOKX_PROXY_LISTEN: ${WEBHOOKX_PROXY_LISTEN:-0.0.0.0:9600}
+      WEBHOOKX_PROXY_QUEUE_REDIS_HOST: ${WEBHOOKX_REDIS_HOST:-redis}
+      WEBHOOKX_PROXY_QUEUE_REDIS_PORT: ${WEBHOOKX_REDIS_PORT:-6379}
+      WEBHOOKX_PROXY_QUEUE_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
       WEBHOOKX_ROLE: dp_proxy
     ports:
-      - "9600:9600"
+      - "${WEBHOOKX_PROXY_PORT:-9600}:9600"
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,14 +102,17 @@ services:
 
 
   webhookx-dp-worker:
-    image: "webhookx/webhookx:1.2.0"
+    image: ${WEBHOOKX_IMAGE:-webhookx:local}
+    build: *webhookx-build
     environment:
       WEBHOOKX_DATABASE_HOST: postgres
-      WEBHOOKX_DATABASE_USERNAME: webhookx
-      WEBHOOKX_DATABASE_DATABASE: webhookx
-      WEBHOOKX_DATABASE_PORT: 5432
-      WEBHOOKX_REDIS_HOST: redis
-      WEBHOOKX_REDIS_PORT: 6379
+      WEBHOOKX_DATABASE_USERNAME: ${POSTGRES_USER:-webhookx}
+      WEBHOOKX_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      WEBHOOKX_DATABASE_DATABASE: ${POSTGRES_DB:-webhookx}
+      WEBHOOKX_DATABASE_PORT: ${WEBHOOKX_DATABASE_PORT:-5432}
+      WEBHOOKX_REDIS_HOST: ${WEBHOOKX_REDIS_HOST:-redis}
+      WEBHOOKX_REDIS_PORT: ${WEBHOOKX_REDIS_PORT:-6379}
+      WEBHOOKX_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
       WEBHOOKX_ROLE: dp_worker
     depends_on:
       postgres:
